@@ -61,11 +61,17 @@ def test_a_paused_search_is_resumed_until_the_brief_is_submitted(monkeypatch):
     ]
     calls = []
 
-    def create(**params):
-        calls.append(params)
-        return replies[len(calls) - 1]
+    class Stream:
+        def __init__(self, **params):
+            calls.append(params)
 
-    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+        def __enter__(self):
+            return SimpleNamespace(get_final_message=lambda: replies[len(calls) - 1])
+
+        def __exit__(self, *exc):
+            return False
+
+    fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=Stream)))
     monkeypatch.setattr(anthropic, "Anthropic", lambda: fake)
 
     assert research.ask_model("brief") == {"headline": "x"}

@@ -131,7 +131,7 @@ def count_attempt(data_dir: Path, day: date) -> None:
 
 
 def _attempts_path(data_dir: Path) -> Path:
-    return Path(data_dir) / "_platform" / "research_attempts.json"
+    return Path(data_dir) / "_platform" / "research_tries.json"
 
 
 def load_brief(data_dir: Path, day: date) -> dict | None:
@@ -218,10 +218,12 @@ def ask_model(prompt: str) -> dict | None:
     messages: list[dict] = [{"role": "user", "content": prompt}]
     nudged = False
     for _ in range(8):     # resume turns the server paused during long searches
-        message = client.beta.messages.create(
+        # Streamed: the SDK refuses a plain request this long, since it may run past ten minutes.
+        with client.beta.messages.stream(
             model=MODEL, max_tokens=32000, system=SYSTEM, tools=tools, messages=messages,
             output_config={"effort": "high"}, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-        )
+        ) as stream:
+            message = stream.get_final_message()
         for block in message.content:
             if block.type == "tool_use" and block.name == "submit_brief":
                 return dict(block.input)
