@@ -98,3 +98,14 @@ def test_a_full_cycle_runs_the_index_robot_and_keeps_the_main_robot_off_its_indi
         assert read_ledger(data_dir).qty("SPY") > 0
     finally:
         s.close()
+
+
+def test_the_main_robot_cannot_spend_the_index_robots_unspent_budget(tmp_path):
+    s = session(tmp_path)
+    raw = s.broker.account()
+
+    assert book_account(s).cash == approx(raw.cash - 20_000)
+    run_index_robot(s, can_buy=True)
+    spent = sum(read_ledger(s.tenant.data_dir).contributed.values())
+    assert book_account(s).cash == approx(s.broker.account().cash - (20_000 - spent))
+    assert book_account(session(tmp_path / "off", enabled=False)).cash == approx(raw.cash)

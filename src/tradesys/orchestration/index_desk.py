@@ -31,10 +31,19 @@ AgentEvent = tuple[str, str, str, str]
 def book_account(session, account: AccountSnapshot | None = None) -> AccountSnapshot:
     """The account as the main robot's risk checks must see it: without the index robot.
 
+    The index robot's profit is taken out of the equity, and the part of its budget
+    it has not spent yet is taken out of the cash: the main robot must not spend the
+    money set aside for the indices. Until 2026-12 it could, and with eight full
+    positions it left the index robot nothing to buy with.
+
     Pass `account` when it was just read, to save the broker a second call.
     """
     account = account or session.broker.account()
-    ledger = read_ledger(session.tenant.data_dir)
+    settings, ledger = read_settings(session.tenant.data_dir), read_ledger(session.tenant.data_dir)
+    reserved = max(0.0, settings.budget - sum(ledger.contributed.values())) if settings.enabled else 0.0
+    if reserved:
+        account = replace(account, cash=max(0.0, account.cash - reserved),
+                          buying_power=max(0.0, account.buying_power - reserved))
     if not (ledger.holdings or ledger.contributed or ledger.parked):
         return account
     prices = {p.symbol.upper(): p.market_price for p in session.broker.positions()}
