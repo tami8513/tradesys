@@ -468,6 +468,39 @@ def render_agents(client_ids: tuple[str, ...], bust: int) -> None:
     st.markdown("###### הדוח המלא של כל סוכן")
     for card in sorted(agents, key=lambda c: order[c.status]):
         render_agent_card(card)
+    render_trade_log(chosen, days)
+
+
+def render_trade_log(client_ids: tuple[str, ...], days: int) -> None:
+    """Every trade in the period, entry to exit, for working out why the robot made or lost money."""
+    from datetime import timedelta
+
+    from app import get_session
+    from tradesys.orchestration.agent_report import EXIT_NAMES, SETUP_NAMES
+
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = []
+    for client_id in client_ids:
+        try:
+            journal = get_session(client_id).journal
+        except (TradesysError, OSError):
+            continue
+        trades = [t for t in journal.closed_trades(limit=5000) if t.closed_at and t.closed_at >= since]
+        for t in trades + journal.open_trades():
+            stop = t.initial_stop if t.initial_stop is not None else t.stop_price
+            rows.append({
+                "לקוח": client_id, "מניה": t.symbol, "כניסה": SETUP_NAMES.get(t.setup.value, t.setup.value),
+                "נפתח": t.opened_at.strftime("%Y-%m-%d"),
+                "נסגר": t.closed_at.strftime("%Y-%m-%d") if t.closed_at else "פתוחה",
+                "ימים": ((t.closed_at or datetime.now(timezone.utc)) - t.opened_at).days,
+                "יחידות": t.qty, "שווי בכניסה": t.qty * t.entry_price, "מחיר כניסה": t.entry_price,
+                "סטופ": stop, "יעד": t.target_price, "שיא": t.peak_price, "יציאה": t.exit_price,
+                "R": t.r_multiple() if t.closed_at else None, "רווח": t.realized_pnl,
+                "סיבת יציאה": EXIT_NAMES.get(t.exit_reason, t.exit_reason) if t.closed_at else "",
+            })
+    with st.expander(f"📒 כל העסקאות בתקופה ({len(rows)})"):
+        if rows:
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
 def render_agent_card(card, highlight: bool = False) -> None:
